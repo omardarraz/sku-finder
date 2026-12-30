@@ -1,0 +1,12 @@
+{
+  "name": "shopify-sku-finder",
+  "version": "4.6.3",
+  "description": "Buscador rápido de SKUs y EAN completo con scripts de inicio en Windows, logo OMAR, galería con zoom y base de datos integrada",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0"
+  }
+}

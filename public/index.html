@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OMAR | Buscador de SKUs y EAN</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+  <style>
+    :root { --lgf-teal: #3f8484; --lgf-teal-dark: #2f6969; --lgf-accent: #a6b446; }
+    body { background: #e9ecef; color: #1f2937; font-family: 'Segoe UI', system-ui, -apple-system, Arial, sans-serif; }
+    .lgf-header { background: linear-gradient(90deg, #3c7d7d 0%, #468a8a 42%, #4a8f8f 100%); border-bottom: 3px solid #a6b446; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14); }
+    .lgf-panel { background: #fff; border: 1px solid #d5dde3; border-radius: 4px; }
+    .lgf-btn-primary { background: #265c5c; color: #fff; border: 1px solid rgba(255,255,255,0.28); }
+    .lgf-btn-primary:hover { background: #1e4949; }
+    .barcode-box { background: #fff; border: 1px solid #cbd5e1; border-radius: 3px; padding: 2px 4px; display: inline-flex; align-items: center; justify-content: center; }
+    .barcode-box svg { height: 28px; width: auto; max-width: 125px; display: block; }
+    .uniform-card { min-height: 225px; }
+    .focus-sheet { width: 100%; background: #fff; border: 1px solid #cbd5e1; border-top: 4px solid #3f8484; border-radius: 4px; padding: 24px; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06); }
+    .focus-barcode-box { background: #fff; border: 1px solid #cbd5e1; border-radius: 4px; padding: 8px 12px; display: inline-flex; align-items: center; justify-content: center; }
+    .focus-barcode-box svg { height: 52px; width: auto; max-width: 240px; display: block; }
+    
+    @keyframes runner-bounce { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-5px); } }
+    @keyframes cape-flutter { 0%, 100% { transform: rotate(0deg) scaleX(1); } 50% { transform: rotate(-6deg) scaleX(1.06); } }
+    @keyframes leg-front { 0%, 100% { transform: rotate(16deg); } 50% { transform: rotate(-22deg); } }
+    @keyframes leg-back { 0%, 100% { transform: rotate(-20deg); } 50% { transform: rotate(18deg); } }
+    @keyframes cloud-drift { 0% { transform: translateX(12px); opacity: 0.85; } 100% { transform: translateX(-18px); opacity: 0.35; } }
+    @keyframes stack-wobble { 0%, 100% { transform: rotate(-1.5deg); } 50% { transform: rotate(1.5deg); } }
+    .anim-runner { animation: runner-bounce 0.42s ease-in-out infinite; }
+    .anim-cape { transform-origin: 95px 108px; animation: cape-flutter 0.32s ease-in-out infinite; }
+    .anim-leg-1 { transform-origin: 108px 132px; animation: leg-front 0.42s ease-in-out infinite; }
+    .anim-leg-2 { transform-origin: 108px 132px; animation: leg-back 0.42s ease-in-out infinite; }
+    .anim-stack { transform-origin: 138px 98px; animation: stack-wobble 0.42s ease-in-out infinite; }
+    .anim-cloud-1 { animation: cloud-drift 1.8s linear infinite; }
+    .anim-cloud-2 { animation: cloud-drift 2.4s linear infinite reverse; }
+
+    
+    .zoom-stage { position: relative; overflow: hidden; cursor: zoom-in; }
+    .zoom-stage.is-zoomed { cursor: zoom-out; }
+    .zoom-stage.is-zoomed img { transform: scale(2.1); transform-origin: var(--zx, 50%) var(--zy, 50%); }
+    .zoom-stage img { transition: transform 0.18s ease-out; }
+    
+    #printArea { display: none; }
+    @media print {
+      @page { margin: 0; }
+      html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+      .no-print { display: none !important; }
+      #printArea { display: block !important; width: 100% !important; }
+      .thermal-page { display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; page-break-after: always; break-after: page; box-sizing: border-box; font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; }
+      .thermal-page:last-child { page-break-after: auto; break-after: auto; }
+      .thermal-page.paper-25x15 { width: 25mm; height: 15mm; }
+      .thermal-page.paper-30x20 { width: 30mm; height: 20mm; }
+      .thermal-page.paper-50x30 { width: 50mm; height: 30mm; }
+      .thermal-page.paper-57x32 { width: 57mm; height: 32mm; }
+      .thermal-page.paper-100x50 { width: 100mm; height: 50mm; }
+      .t-old { font-size: 7pt; text-decoration: line-through; color: #333; line-height: 1.1; }
+      .t-price { font-size: 13pt; font-weight: 900; line-height: 1.05; }
+      .paper-57x32 .t-price, .paper-50x30 .t-price { font-size: 16pt; }
+      .paper-100x50 .t-price { font-size: 26pt; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- HEADER: LOGO + ACTUALIZAR + CONTADORES SKU/EAN + PROGRESO -->
+  <header class="lgf-header text-white sticky top-0 z-30 no-print">
+    <div class="w-full px-5 min-h-14 py-2 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 flex-wrap">
+        <div class="flex items-center gap-2.5 select-none shrink-0">
+          <img src="/logo-omar.png" alt="OMAR" class="h-9 w-auto object-contain rounded-sm" onerror="this.style.display='none'; document.getElementById('omarFallback').classList.remove('hidden');" />
+          <svg id="omarFallback" class="hidden h-9 w-auto" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 110">
+          <path d="M26 78 C 8 68, 42 36, 175 26 C 295 17, 348 24, 346 46 C 344 62, 326 72, 314 75 C 325 65, 333 54, 330 44 C 326 32, 265 27, 178 35 C 78 44, 38 66, 26 78 Z" fill="#ffffff"/>
+          <path d="M334 32 C 352 42, 318 74, 185 84 C 65 93, 12 86, 14 64 C 16 48, 34 38, 46 35 C 35 45, 27 56, 30 66 C 34 78, 95 83, 182 75 C 282 66, 322 44, 334 32 Z" fill="#ffffff"/>
+          <text x="180" y="72" text-anchor="middle" fill="#ffffff" font-family="Arial Black, Impact, sans-serif" font-style="italic" font-weight="900" font-size="48" letter-spacing="4">OMAR</text>
+        </svg>
+        </div>
+
+        <button id="syncBtn" onclick="syncCatalog()" class="lgf-btn-primary px-3.5 py-1.5 rounded-sm text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60">
+          <svg id="syncIcon" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          <span id="syncBtnText">Actualizar</span>
+        </button>
+
+        <div class="flex items-center gap-2 text-[11px] font-mono bg-black/20 border border-white/20 rounded-sm px-2.5 py-1">
+          <span>SKU: <strong id="hdrTotalSku">0</strong></span>
+          <span class="opacity-50">|</span>
+          <span>Con EAN: <strong id="hdrWithEan" class="text-[#e7f3a1]">0</strong></span>
+          <span class="opacity-50">|</span>
+          <span>Faltan EAN: <strong id="hdrMissingEan" class="text-amber-200">0</strong></span>
+        </div>
+      </div>
+
+      <div id="syncProgressWrap" class="hidden flex items-center gap-3 bg-black/20 border border-white/25 rounded-sm px-3 py-1.5 max-w-md w-full lg:w-auto lg:min-w-[290px]">
+        <div class="flex-1 min-w-0 space-y-1">
+          <div class="flex items-center justify-between gap-2 text-[11px] font-mono font-bold text-white">
+            <span id="syncProgressCount" class="truncate">0/0 artículos</span>
+            <span id="syncProgressPct" class="text-[#e7f3a1] shrink-0">0%</span>
+          </div>
+          <div class="w-full bg-white/25 rounded-full h-1.5 overflow-hidden">
+            <div id="syncProgressBar" class="bg-[#a6b446] h-1.5 transition-all duration-300" style="width: 0%"></div>
+          </div>
+        </div>
+        <div id="syncProgressMsg" class="hidden sm:block text-[10px] font-mono text-white/90 whitespace-nowrap max-w-[180px] truncate"></div>
+      </div>
+    </div>
+  </header>
+
+  <div class="flex-1 max-w-[1440px] w-full mx-auto px-4 py-4 no-print">
+    <main id="mainPanel" class="space-y-3">
+      <div class="lgf-panel p-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+        <div class="relative flex-1">
+          <input id="searchInput" type="text" autocomplete="off" placeholder="Escanear o buscar SKU, EAN, descripción o talla..." class="w-full pl-3 pr-8 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-sm focus:bg-white focus:border-[#3f8484] outline-none font-mono" />
+          <button id="clearSearchBtn" onclick="clearSearch()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs">✕</button>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <label for="sortSelect" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap">Ordenar</label>
+          <select id="sortSelect" onchange="onSortChange()" class="px-3 py-2.5 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-sm focus:bg-white focus:border-[#3f8484] outline-none cursor-pointer">
+            <option value="default">Por defecto</option>
+            <option value="available-first">Disponible primero</option>
+            <option value="unavailable-first">No disponible primero</option>
+            <option value="price-desc">Precio: alto a bajo</option>
+            <option value="price-asc">Precio: bajo a alto</option>
+            <option value="alpha-asc">Alfabético (A–Z)</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="errorBox" class="hidden p-3 bg-rose-50 border border-rose-300 text-rose-800 text-xs rounded-sm"></div>
+
+      <div id="loadingBox" class="hidden flex flex-col items-center justify-center py-16 rounded-sm" style="background: #c5c8c8;">
+        <svg width="230" height="190" viewBox="0 0 230 190" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <g class="anim-cloud-1"><path d="M58 46h28c4 0 7-3 7-7s-3-7-7-7c-.6-4-4-7-8.5-7-3.4 0-6.4 1.8-8 4.6-.8-.4-1.7-.6-2.7-.6-3.3 0-6 2.7-6 6 0 .3 0 .7.1 1C55.4 35.8 53 38.6 53 42c0 2.2 2.2 4 5 4z" fill="#f4f6f6"/></g>
+          <g class="anim-cloud-2"><path d="M168 92h22c3.5 0 6-2.5 6-5.5s-2.5-5.5-6-5.5c-.5-3-3.2-5.5-6.5-5.5-2.6 0-4.9 1.4-6.1 3.6-.6-.3-1.3-.4-2-.4-2.5 0-4.5 2-4.5 4.5 0 .3 0 .6.1.8-2.3.5-4 2.5-4 4.8 0 1.8 1.5 3.3 3.5 3.3z" fill="#f4f6f6"/></g>
+          <line x1="56" y1="162" x2="176" y2="162" stroke="#f0f2f2" stroke-width="2" stroke-linecap="round"/>
+          <g class="anim-runner">
+            <g class="anim-cape"><path d="M100 100 L68 130 L56 120 C68 106 84 96 100 94 Z" fill="#f02828"/></g>
+            <g class="anim-leg-2"><path d="M108 130 L96 146 L86 140" stroke="#3c3f41" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M84 139 L90 132" stroke="#1e2022" stroke-width="5" stroke-linecap="round"/></g>
+            <g class="anim-leg-1"><path d="M108 130 L114 148 L112 158" stroke="#535759" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M109 158 L120 158" stroke="#1e2022" stroke-width="5" stroke-linecap="round"/></g>
+            <path d="M98 94 L118 94 L116 130 L98 130 Z" fill="#2e3133"/><path d="M97 95 L117 95 L116 124 L98 124 Z" fill="#84d453"/>
+            <rect x="97" y="108" width="19" height="4" fill="#3f9c9c"/><rect x="103" y="95" width="3" height="29" fill="#3f9c9c"/>
+            <rect x="98" y="66" width="22" height="26" rx="10" fill="#eef6f7"/><path d="M97 66 C100 58 118 59 119 67 L107 71 L98 76 Z" fill="#0d5b66"/>
+            <rect x="98" y="75" width="23" height="7" rx="2" fill="#5e65ff"/><circle cx="114" cy="78.5" r="2" fill="#ffffff"/>
+            <path d="M110 101 L126 108 L142 104" stroke="#eef6f7" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <g class="anim-stack">
+              <g transform="rotate(-6 138 116)"><rect x="118" y="100" width="36" height="32" rx="2" fill="#57c0be" stroke="#1e7573" stroke-width="2"/><path d="M118 106 L136 116 L154 106" stroke="#1e7573" stroke-width="1.5" fill="none"/></g>
+              <g transform="rotate(-3 136 84)"><rect x="121" y="68" width="30" height="28" rx="2" fill="#a2df6b" stroke="#4f8226" stroke-width="2"/><path d="M121 73 L136 82 L151 73" stroke="#4f8226" stroke-width="1.5" fill="none"/></g>
+              <g transform="rotate(-4 134 54)"><rect x="112" y="42" width="44" height="22" rx="2" fill="#ffbd44" stroke="#c86b15" stroke-width="2"/><path d="M112 46 L134 56 L156 46" stroke="#c86b15" stroke-width="1.5" fill="none"/></g>
+              <g transform="rotate(-2 134 30)"><rect x="124" y="20" width="18" height="18" rx="2" fill="#88a3a8" stroke="#395257" stroke-width="2"/><path d="M124 24 L133 30 L142 24" stroke="#395257" stroke-width="1.2" fill="none"/></g>
+            </g>
+          </g>
+        </svg>
+        <p id="loadingText" class="text-xs font-semibold text-slate-700 mt-1 tracking-wide">Actualizando catálogo...</p>
+      </div>
+
+      <div id="resultsGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3"></div>
+      <div id="loadMoreWrapper" class="hidden pt-2 text-center">
+        <button onclick="loadMore()" class="px-5 py-2 bg-white border border-slate-300 hover:border-[#3f8484] text-xs font-bold uppercase tracking-wide rounded-sm cursor-pointer">Cargar más registros</button>
+      </div>
+      <div id="emptyBox" class="hidden lgf-panel py-14 text-center text-xs text-slate-500">Sin coincidencias.</div>
+    </main>
+  </div>
+
+  <!-- MODAL IMPRESIÓN -->
+  <div id="printModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 no-print">
+    <div class="bg-white border-t-4 border-[#3f8484] rounded-sm shadow-2xl w-full max-w-md">
+      <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+        <h2 class="text-xs font-black uppercase tracking-wider text-slate-800">Imprimir precio</h2>
+        <button onclick="closePrintModal()" class="text-slate-400 hover:text-slate-800 text-sm">✕</button>
+      </div>
+      <div class="p-4 space-y-3.5 text-xs">
+
+        <div class="bg-slate-100 border border-dashed border-slate-400 p-4 text-center rounded-sm">
+          <div class="inline-flex flex-col items-center justify-center bg-white border border-slate-300 px-5 py-2.5 min-w-[110px]">
+            <span id="prevOldPrice" class="hidden text-[10px] line-through text-slate-400 font-semibold">0.00 €</span>
+            <span id="prevPrice" class="text-2xl font-black text-black">0.00 €</span>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="block font-semibold text-slate-700 mb-1">Cantidad</label><input id="stickerQty" type="number" min="1" max="500" value="1" class="w-full px-2.5 py-2 border border-slate-300 rounded-sm font-mono font-bold" /></div>
+          <div><label class="block font-semibold text-slate-700 mb-1">Formato</label><select id="paperFormat" class="w-full px-2.5 py-2 border border-slate-300 rounded-sm bg-slate-50"><option value="paper-25x15" selected>25 × 15 mm</option><option value="paper-30x20">30 × 20 mm</option><option value="paper-50x30">50 × 30 mm</option><option value="paper-57x32">57 × 32 mm</option><option value="paper-100x50">100 × 50 mm</option></select></div>
+        </div>
+      </div>
+      <div class="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+        <div class="flex gap-2">
+          <button onclick="closePrintModal()" class="px-3 py-2 text-xs font-semibold text-slate-600 cursor-pointer">Cancelar</button>
+          <button onclick="executeThermalPrint()" class="lgf-btn-primary px-4 py-2 text-xs font-bold rounded-sm cursor-pointer">Imprimir</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  
+  <!-- LIGHTBOX FOTO -->
+  <div id="photoLightbox" class="hidden fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4 no-print" onclick="closePhotoLightbox()">
+    <div class="relative max-w-4xl w-full flex flex-col items-center gap-3" onclick="event.stopPropagation()">
+      <button type="button" onclick="closePhotoLightbox()" class="self-end px-3 py-1 bg-white/90 text-slate-900 text-xs font-bold rounded-sm cursor-pointer">Cerrar ✕</button>
+      <img id="lightboxImg" src="" alt="" class="max-h-[82vh] w-auto object-contain rounded-sm bg-white p-2" />
+    </div>
+  </div>
+
+  <div id="printArea"></div>
+  <div id="toast" class="fixed bottom-4 right-4 bg-[#2e3a3d] text-white border-l-4 border-[#a6b446] text-xs font-semibold px-4 py-2.5 rounded-sm shadow-lg opacity-0 translate-y-4 transition-all pointer-events-none z-50 no-print"><span id="toastText">Copiado</span></div>
+
+  <script>
+    let allItems = [], filteredItems = [], printersList = [{ id: 'browser', name: 'Diálogo del navegador', mode: 'browser' }];
+    let displayLimit = 60, currentPrintItem = null, currentFocusVariantId = null, activeGalleryIdx = 0, searchTimer = null, syncPollTimer = null;
+    const STEP = 60;
+    searchInput = document.getElementById('searchInput'), clearSearchBtn = document.getElementById('clearSearchBtn'), resultsGrid = document.getElementById('resultsGrid'), errorBox = document.getElementById('errorBox'), loadMoreWrapper = document.getElementById('loadMoreWrapper'), printModal = document.getElementById('printModal'), printArea = document.getElementById('printArea');
+
+    document.addEventListener('DOMContentLoaded', () => {
+      loadCatalog();
+      pollSyncStatus();
+      searchInput.addEventListener('input', () => {
+        clearSearchBtn.classList.toggle('hidden', !searchInput.value.trim());
+        displayLimit = STEP;
+        currentFocusVariantId = null; activeGalleryIdx = 0;
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(applyFilters, 140);
+      });
+      searchInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          clearTimeout(searchTimer);
+          applyFilters();
+          if (filteredItems.length === 1) openPrintModalById(filteredItems[0].id);
+        }
+      });
+    });
+
+    async function loadPrinters(scanWifi) {
+      const btn = document.getElementById('scanWifiBtn'), prev = btn.textContent;
+      if (scanWifi) { btn.disabled = true; btn.textContent = '...'; }
+      try {
+        const res = await fetch(`/api/printers?scanWifi=${scanWifi ? '1' : '0'}`);
+        const data = await res.json();
+        printersList = [{ id: 'browser', name: 'Diálogo del navegador', mode: 'browser' }, ...(data.printers || [])];
+        const cur = printerSelect.value;
+        printerSelect.innerHTML = printersList.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
+        if ([...printerSelect.options].some(o => o.value === cur)) printerSelect.value = cur;
+      } finally { btn.disabled = false; btn.textContent = prev; }
+    }
+    function getSelectedPrinter() { return { mode: 'browser' }; }
+    function onPrinterChange() {}
+    function clearSearch() { searchInput.value = ''; clearSearchBtn.classList.add('hidden'); currentFocusVariantId = null; activeGalleryIdx = 0; displayLimit = STEP; applyFilters(); }
+
+    function updateHeaderCounters(items, meta = {}) {
+      const total = typeof meta.totalVariants === 'number' ? meta.totalVariants : items.length;
+      const withEan = typeof meta.totalWithBarcode === 'number'
+        ? meta.totalWithBarcode
+        : items.filter(i => i.ean && String(i.ean).trim() !== '').length;
+      const missing = typeof meta.skuMissingEan === 'number'
+        ? meta.skuMissingEan
+        : Math.max(0, total - withEan);
+      document.getElementById('hdrTotalSku').textContent = total.toLocaleString('es-ES');
+      document.getElementById('hdrWithEan').textContent = withEan.toLocaleString('es-ES');
+      document.getElementById('hdrMissingEan').textContent = missing.toLocaleString('es-ES');
+    }
+
+
+    function showLoader(msg) {
+      const box = document.getElementById('loadingBox');
+      const txt = document.getElementById('loadingText');
+      if (txt && msg) txt.textContent = msg;
+      if (box) box.classList.remove('hidden');
+      document.getElementById('emptyBox').classList.add('hidden');
+    }
+    function hideLoader() {
+      const box = document.getElementById('loadingBox');
+      if (box) box.classList.add('hidden');
+    }
+
+    async function loadCatalog() {
+      showError('');
+      if (!allItems.length) showLoader('Cargando catálogo...');
+      try {
+        const res = await fetch('/api/catalog');
+        handleCatalogData(await res.json());
+      } catch (err) { showError(err.message); }
+    }
+
+    async function syncCatalog() {
+      showError('');
+      const btn = document.getElementById('syncBtn'), icon = document.getElementById('syncIcon'), txt = document.getElementById('syncBtnText');
+      btn.disabled = true;
+      icon.classList.add('animate-spin');
+      txt.textContent = 'Actualizando...';
+      document.getElementById('syncProgressWrap').classList.remove('hidden');
+      try {
+        await fetch('/api/sync', { method: 'POST' });
+        if (!syncPollTimer) {
+          syncPollTimer = setInterval(pollSyncStatus, 800);
+        }
+        await pollSyncStatus();
+      } catch (err) {
+        showError(err.message);
+        btn.disabled = false;
+        icon.classList.remove('animate-spin');
+        txt.textContent = 'Actualizar';
+      }
+    }
+
+    async function pollSyncStatus() {
+      try {
+        const res = await fetch('/api/sync/status');
+        const st = await res.json();
+        const wrap = document.getElementById('syncProgressWrap');
+        const bar = document.getElementById('syncProgressBar');
+        const pctEl = document.getElementById('syncProgressPct');
+        const cntEl = document.getElementById('syncProgressCount');
+        const msgEl = document.getElementById('syncProgressMsg');
+        const btn = document.getElementById('syncBtn');
+        const icon = document.getElementById('syncIcon');
+        const txt = document.getElementById('syncBtnText');
+
+        if (st.running) {
+          showLoader(st.message || 'Actualizando catálogo...');
+          wrap.classList.remove('hidden');
+          btn.disabled = true;
+          icon.classList.add('animate-spin');
+          txt.textContent = `Actualizando ${st.percent || 0}%`;
+          bar.style.width = `${st.percent || 0}%`;
+          pctEl.textContent = `${st.percent || 0}%`;
+          cntEl.textContent = `${st.processedProducts || 0}/${st.totalProducts || 0} artículos`;
+          msgEl.textContent = st.message || '';
+          if (!syncPollTimer) {
+            syncPollTimer = setInterval(pollSyncStatus, 800);
+          }
+        } else {
+          if (syncPollTimer) {
+            clearInterval(syncPollTimer);
+            syncPollTimer = null;
+          }
+          btn.disabled = false;
+          icon.classList.remove('animate-spin');
+          txt.textContent = 'Actualizar';
+          if (st.phase === 'done') {
+            hideLoader();
+            wrap.classList.remove('hidden');
+            bar.style.width = '100%';
+            pctEl.textContent = '100%';
+            cntEl.textContent = `${st.processedProducts || 0}/${st.totalProducts || 0} artículos`;
+            msgEl.textContent = st.message || 'Completado';
+            await loadCatalog();
+            showToast('Catálogo actualizado (100%)');
+          } else if (st.phase === 'error') {
+            hideLoader();
+            wrap.classList.remove('hidden');
+            msgEl.textContent = st.message || 'Error en actualización';
+            showError(st.error || 'Error en actualización');
+          }
+        }
+      } catch {}
+    }
+
+    function handleCatalogData(data) {
+      allItems = data.items || [];
+      if (!data || !data.syncing) hideLoader();
+      updateHeaderCounters(allItems, data);
+      applyFilters();
+      if (data && data.syncing) {
+        showLoader('Actualizando catálogo...');
+        document.getElementById('syncProgressWrap').classList.remove('hidden');
+        if (!syncPollTimer) syncPollTimer = setInterval(pollSyncStatus, 800);
+        pollSyncStatus();
+      }
+    }
+
+    function onSortChange() {
+      displayLimit = STEP;
+      currentFocusVariantId = null; activeGalleryIdx = 0;
+      applyFilters();
+    }
+
+    function compareItemsBySort(a, b, mode) {
+      if (mode === 'available-first') {
+        if (Boolean(a.available) !== Boolean(b.available)) return a.available ? -1 : 1;
+        return String(a.titleEn || a.title || a.sku || '').localeCompare(String(b.titleEn || b.title || b.sku || ''), 'es', { sensitivity: 'base' });
+      }
+      if (mode === 'unavailable-first') {
+        if (Boolean(a.available) !== Boolean(b.available)) return a.available ? 1 : -1;
+        return String(a.titleEn || a.title || a.sku || '').localeCompare(String(b.titleEn || b.title || b.sku || ''), 'es', { sensitivity: 'base' });
+      }
+      if (mode === 'price-desc') {
+        const pa = parseFloat(a.price) || 0;
+        const pb = parseFloat(b.price) || 0;
+        if (pb !== pa) return pb - pa;
+        return String(a.sku || '').localeCompare(String(b.sku || ''), 'es', { sensitivity: 'base' });
+      }
+      if (mode === 'price-asc') {
+        const pa = parseFloat(a.price) || 0;
+        const pb = parseFloat(b.price) || 0;
+        if (pa !== pb) return pa - pb;
+        return String(a.sku || '').localeCompare(String(b.sku || ''), 'es', { sensitivity: 'base' });
+      }
+      if (mode === 'alpha-asc') {
+        const ta = String(a.titleEn || a.title || a.sku || '');
+        const tb = String(b.titleEn || b.title || b.sku || '');
+        const cmp = ta.localeCompare(tb, 'es', { sensitivity: 'base' });
+        if (cmp !== 0) return cmp;
+        return String(a.sku || '').localeCompare(String(b.sku || ''), 'es', { sensitivity: 'base' });
+      }
+      return 0;
+    }
+
+    function applyFilters() {
+      const q = searchInput.value.trim().toLowerCase();
+      const sortMode = document.getElementById('sortSelect')?.value || 'default';
+      filteredItems = allItems.filter(item => {
+        if (!q) return true;
+        return (item.sku || '').toLowerCase().includes(q)
+          || (item.ean || '').toLowerCase().includes(q)
+          || (item.titleEn || item.title || '').toLowerCase().includes(q)
+          || (item.titleEs || item.title || '').toLowerCase().includes(q)
+          || (item.variantTitle || '').toLowerCase().includes(q);
+      });
+      if (sortMode !== 'default') {
+        filteredItems = [...filteredItems].sort((a, b) => compareItemsBySort(a, b, sortMode));
+      }
+      renderResults();
+    }
+
+    function renderBarcodesInGrid() {
+      if (typeof JsBarcode === 'undefined') return;
+      document.querySelectorAll('svg[data-bc-sku]').forEach(svg => {
+        const val = (svg.getAttribute('data-bc-sku') || '').trim();
+        if (!val || val === 'SIN-SKU') return;
+        const isFocus = svg.classList.contains('focus-svg');
+        try { JsBarcode(svg, val, { format: 'CODE128', width: isFocus ? 2.1 : 1.2, height: isFocus ? 52 : 26, displayValue: false, margin: 0 }); } catch {}
+      });
+      document.querySelectorAll('svg[data-bc-ean]').forEach(svg => {
+        const digits = (svg.getAttribute('data-bc-ean') || '').replace(/\D/g, '');
+        if (!digits) return;
+        const isFocus = svg.classList.contains('focus-svg');
+        const fmt = digits.length === 13 ? 'EAN13' : (digits.length === 12 ? 'UPC' : 'CODE128');
+        try { JsBarcode(svg, digits, { format: fmt, width: isFocus ? 2.1 : 1.2, height: isFocus ? 52 : 26, displayValue: false, margin: 0 }); }
+        catch { try { JsBarcode(svg, digits, { format: 'CODE128', width: isFocus ? 2.1 : 1.2, height: isFocus ? 52 : 26, displayValue: false, margin: 0 }); } catch {} }
+      });
+    }
+
+    function buildFocusArticleHtml(item, variantsList) {
+      const gallery = Array.isArray(item.images) && item.images.length ? item.images : [item.image];
+      const safeIdx = Math.min(Math.max(activeGalleryIdx, 0), gallery.length - 1);
+      const hasDiscount = item.compareAtPrice && parseFloat(item.compareAtPrice) > parseFloat(item.price);
+      const stockTag = item.available
+        ? '<span class="px-2.5 py-1 text-xs font-bold uppercase bg-emerald-100 text-emerald-800 rounded-sm">Disponible</span>'
+        : '<span class="px-2.5 py-1 text-xs font-bold uppercase bg-rose-100 text-rose-800 rounded-sm">No disponible</span>';
+      const eanDigits = String(item.ean || '').replace(/\D/g, '');
+      const descEn = item.titleEn || item.title || '';
+      const descEs = item.titleEs || item.title || '';
+
+      const sizeSelector = (variantsList && variantsList.length > 1)
+        ? `<div class="mt-4 flex flex-wrap gap-1.5">` + variantsList.map(v => {
+            const active = v.id === item.id;
+            const vIdx = filteredItems.indexOf(v);
+            return `<button onclick="selectFocusVariant(${vIdx})" class="px-3 py-1.5 text-xs font-bold rounded-sm border cursor-pointer ${active ? 'bg-[#3f8484] text-white border-[#3f8484]' : (v.available ? 'bg-white text-slate-800 border-slate-300 hover:border-[#3f8484]' : 'bg-rose-50 text-rose-400 border-rose-200 line-through')}">${escapeHtml(v.variantTitle)}</button>`;
+          }).join('') + `</div>`
+        : '';
+
+      return `
+        <div class="focus-sheet">
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+            <div class="md:col-span-4 space-y-2.5">
+              <div id="focusZoomStage" class="zoom-stage bg-slate-50 border border-slate-200 rounded-sm p-3 flex items-center justify-center" onmousemove="handleFocusZoomMove(event)" onclick="toggleFocusZoom(event)">
+                <img id="focusMainImg" src="${escapeHtml(gallery[safeIdx] || item.image)}" alt="" class="w-full max-h-80 object-contain rounded-sm select-none" />
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <button type="button" onclick="toggleFocusZoom()" class="px-2.5 py-1 text-[11px] font-bold border border-slate-300 bg-white hover:bg-[#3f8484] hover:text-white rounded-sm cursor-pointer">Zoom</button>
+                <button type="button" onclick="openPhotoLightbox('${escapeJs(gallery[safeIdx] || item.image)}')" class="px-2.5 py-1 text-[11px] font-bold border border-slate-300 bg-white hover:bg-slate-800 hover:text-white rounded-sm cursor-pointer">Pantalla completa</button>
+              </div>
+              ${gallery.length > 1 ? `<div class="flex flex-wrap gap-1.5">` + gallery.map((src, idx) => `
+                <button type="button" onclick="selectGalleryPhoto(${idx})" class="w-14 h-14 border rounded-sm overflow-hidden bg-slate-50 cursor-pointer ${idx === safeIdx ? 'border-[#3f8484] ring-2 ring-[#3f8484]/30' : 'border-slate-200 hover:border-slate-400'}">
+                  <img src="${escapeHtml(src)}" alt="" class="w-full h-full object-contain" />
+                </button>`).join('') + `</div>` : ''}
+            </div>
+            <div class="md:col-span-8 space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                <div class="flex flex-wrap items-center gap-2">
+                  <button onclick="clearSearch()" class="px-2.5 py-1 text-xs font-bold border border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-sm cursor-pointer">← Volver al catálogo</button>
+                  <span class="px-2 py-0.5 text-xs font-mono bg-slate-100 text-slate-700 rounded-sm">${escapeHtml(item.category)}</span>
+                  ${stockTag}
+                </div>
+                <div class="font-mono font-black text-3xl text-slate-900">${item.price} €${hasDiscount ? `<span class="text-base font-normal line-through text-slate-400 ml-2">${item.compareAtPrice} €</span>` : ''}</div>
+              </div>
+
+              <div class="space-y-1.5 bg-slate-50 border border-slate-200 p-3.5 rounded-sm">
+                <div class="text-xl font-black text-slate-900 leading-snug"><span class="text-xs font-mono uppercase bg-[#3f8484] text-white px-1.5 py-0.5 rounded-sm mr-2 align-middle">EN</span>${escapeHtml(descEn)}</div>
+                <div class="text-base font-semibold text-slate-600 leading-snug"><span class="text-xs font-mono uppercase bg-slate-200 text-slate-700 px-1.5 py-0.5 rounded-sm mr-2 align-middle">ES</span>${escapeHtml(descEs)}</div>
+                <div class="text-sm font-semibold text-slate-700 pt-1">Talla seleccionada: <strong class="font-mono text-slate-900">${escapeHtml(item.variantTitle)}</strong></div>
+              </div>
+
+              ${sizeSelector}
+
+              <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                <div class="bg-slate-50 border border-slate-200 p-3.5 rounded-sm space-y-2.5">
+                  <div class="flex items-center justify-between">
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">SKU</span>
+                    <button onclick="copyText('${escapeJs(item.sku)}', 'SKU')" class="px-2.5 py-1 text-xs font-bold border border-slate-300 bg-white hover:bg-[#3f8484] hover:text-white rounded-sm cursor-pointer">Copiar SKU</button>
+                  </div>
+                  <div class="text-xl font-mono font-black text-slate-900">${escapeHtml(item.sku)}</div>
+                  <div class="focus-barcode-box w-full"><svg class="focus-svg" data-bc-sku="${escapeHtml(item.sku)}"></svg></div>
+                </div>
+
+                <div class="bg-slate-50 border border-slate-200 p-3.5 rounded-sm space-y-2.5">
+                  <div class="flex items-center justify-between">
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">EAN</span>
+                    ${item.ean ? `<button onclick="copyText('${escapeJs(item.ean)}', 'EAN')" class="px-2.5 py-1 text-xs font-bold border border-slate-300 bg-white hover:bg-[#3f8484] hover:text-white rounded-sm cursor-pointer">Copiar EAN</button>` : ''}
+                  </div>
+                  <div class="text-xl font-mono font-black text-slate-900">${escapeHtml(item.ean || 'No disponible')}</div>
+                  <div class="focus-barcode-box w-full">${eanDigits ? `<svg class="focus-svg" data-bc-ean="${escapeHtml(eanDigits)}"></svg>` : '<span class="text-xs text-slate-400 italic">Sin código de barras</span>'}</div>
+                </div>
+              </div>
+
+              <div class="pt-3 border-t border-slate-200 flex items-center justify-between gap-3">
+                <a href="${escapeHtml(item.url || '#')}" target="_blank" rel="noopener noreferrer" class="px-3 py-2 text-xs font-bold border border-slate-300 bg-white hover:bg-slate-800 hover:text-white text-slate-700 rounded-sm inline-flex items-center gap-1.5">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                  </svg>
+                  Ver en tienda oficial
+                </a>
+                <button onclick="openPrintModalById('${escapeJs(item.id)}')" class="lgf-btn-primary px-5 py-2.5 text-xs font-bold rounded-sm cursor-pointer">Imprimir precio</button>
+              </div>
+            </div>
+          </div>
+        </div>`;
+    }
+
+
+    function selectGalleryPhoto(idx) {
+      activeGalleryIdx = idx;
+      renderResults();
+    }
+    function toggleFocusZoom(e) {
+      if (e) e.stopPropagation();
+      const stage = document.getElementById('focusZoomStage');
+      if (!stage) return;
+      stage.classList.toggle('is-zoomed');
+      if (e && stage.classList.contains('is-zoomed')) handleFocusZoomMove(e);
+    }
+    function handleFocusZoomMove(e) {
+      const stage = document.getElementById('focusZoomStage');
+      if (!stage || !stage.classList.contains('is-zoomed')) return;
+      const rect = stage.getBoundingClientRect();
+      const x = Math.min(Math.max(((e.clientX - rect.left) / rect.width) * 100, 0), 100);
+      const y = Math.min(Math.max(((e.clientY - rect.top) / rect.height) * 100, 0), 100);
+      stage.style.setProperty('--zx', x.toFixed(1) + '%');
+      stage.style.setProperty('--zy', y.toFixed(1) + '%');
+    }
+    function openPhotoLightbox(src) {
+      const box = document.getElementById('photoLightbox');
+      const img = document.getElementById('lightboxImg');
+      if (!box || !img || !src) return;
+      img.src = src;
+      box.classList.remove('hidden');
+    }
+    function closePhotoLightbox() {
+      const box = document.getElementById('photoLightbox');
+      if (box) box.classList.add('hidden');
+    }
+    
+    function selectFocusVariant(idx) {
+      const item = filteredItems[idx];
+      if (!item) return;
+      currentFocusVariantId = item.id; activeGalleryIdx = 0;
+      renderResults();
+    }
+
+    function buildCardHtml(item) {
+      const hasDiscount = item.compareAtPrice && parseFloat(item.compareAtPrice) > parseFloat(item.price);
+      const stockTag = item.available
+        ? '<span class="px-1.5 py-0.5 text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800 rounded-sm">Disponible</span>'
+        : '<span class="px-1.5 py-0.5 text-[10px] font-bold uppercase bg-rose-100 text-rose-800 rounded-sm">No disponible</span>';
+      const eanDigits = String(item.ean || '').replace(/\D/g, '');
+      const descEn = item.titleEn || item.title || '';
+      const descEs = item.titleEs || item.title || '';
+
+      return `
+        <div class="flex flex-col justify-between h-full">
+          <div>
+            <div class="flex gap-3">
+              <img src="${item.image}" alt="" loading="lazy" class="w-14 h-14 object-cover border border-slate-200 rounded-sm shrink-0 bg-slate-50" />
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center justify-between gap-1"><span class="text-[10px] font-mono text-slate-400 truncate">${escapeHtml(item.category)}</span>${stockTag}</div>
+                <div class="text-xs font-bold text-slate-900 mt-0.5 leading-snug"><span class="text-[10px] uppercase text-[#3f8484] font-mono mr-1">EN</span>${escapeHtml(descEn)}</div>
+                <div class="text-[11px] text-slate-600 mt-0.5 leading-snug"><span class="text-[10px] uppercase text-slate-400 font-mono mr-1">ES</span>${escapeHtml(descEs)}</div>
+                <div class="text-[11px] font-semibold text-slate-700 mt-1">Talla: ${escapeHtml(item.variantTitle)}</div>
+              </div>
+            </div>
+            <div class="mt-2.5 bg-slate-50 border border-slate-200 p-2 rounded-sm space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-[9px] font-bold uppercase text-slate-400">SKU</div>
+                  <div class="text-sm font-mono font-black text-slate-900 truncate">${escapeHtml(item.sku)}</div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <div class="barcode-box"><svg data-bc-sku="${escapeHtml(item.sku)}"></svg></div>
+                  <button onclick="copyText('${escapeJs(item.sku)}', 'SKU')" class="px-2 py-1 text-[10px] font-bold border border-slate-300 bg-white hover:bg-[#3f8484] hover:text-white rounded-sm cursor-pointer">Copiar</button>
+                </div>
+              </div>
+              <div class="pt-1.5 border-t border-slate-200 flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-[9px] font-bold uppercase text-slate-400">EAN</div>
+                  <div class="text-sm font-mono font-black text-slate-900 truncate">${escapeHtml(item.ean || 'No disponible')}</div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  ${item.ean ? `<div class="barcode-box"><svg data-bc-ean="${escapeHtml(eanDigits)}"></svg></div><button onclick="copyText('${escapeJs(item.ean)}', 'EAN')" class="px-2 py-1 text-[10px] font-bold border border-slate-300 bg-white hover:bg-[#3f8484] hover:text-white rounded-sm cursor-pointer">Copiar</button>` : ''}
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between gap-1.5">
+            <div class="font-mono font-black text-base text-slate-900">${item.price} €${hasDiscount ? `<span class="text-[11px] font-normal line-through text-slate-400 ml-1">${item.compareAtPrice} €</span>` : ''}</div>
+            <div class="flex items-center gap-1.5">
+              <a href="${escapeHtml(item.url || '#')}" target="_blank" rel="noopener noreferrer" title="Ver en tienda oficial" class="p-1.5 border border-slate-300 bg-white hover:bg-slate-800 hover:text-white text-slate-600 rounded-sm inline-flex items-center justify-center transition-colors">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+              </a>
+              <button onclick="openPrintModalById('${escapeJs(item.id)}')" class="lgf-btn-primary px-2.5 py-1.5 text-[11px] font-bold rounded-sm cursor-pointer">Imprimir precio</button>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function renderResults() {
+      resultsGrid.innerHTML = '';
+      const q = searchInput.value.trim();
+      document.getElementById('emptyBox').classList.toggle('hidden', filteredItems.length > 0);
+      loadMoreWrapper.classList.add('hidden');
+      if (!filteredItems.length) return;
+
+      if (q) {
+        const first = filteredItems[0];
+        const sameProduct = filteredItems.filter(x => (x.handle || x.productId) === (first.handle || first.productId));
+        if (sameProduct.length === filteredItems.length && filteredItems.length <= 12) {
+          const selected = sameProduct.find(x => String(x.id) === String(currentFocusVariantId)) || first;
+          resultsGrid.className = 'grid grid-cols-1 gap-3';
+          resultsGrid.innerHTML = buildFocusArticleHtml(selected, sameProduct);
+          renderBarcodesInGrid();
+          return;
+        }
+      }
+
+      resultsGrid.className = 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3';
+      const visible = filteredItems.slice(0, displayLimit);
+      loadMoreWrapper.classList.toggle('hidden', filteredItems.length <= displayLimit);
+      const frag = document.createDocumentFragment();
+      visible.forEach((item) => {
+        const card = document.createElement('div');
+        card.className = 'lgf-panel p-3 uniform-card';
+        card.innerHTML = buildCardHtml(item);
+        frag.appendChild(card);
+      });
+      resultsGrid.appendChild(frag);
+      renderBarcodesInGrid();
+    }
+
+    function openPrintModalById(variantId) {
+      const item = allItems.find(x => String(x.id) === String(variantId));
+      if (!item) return;
+      currentPrintItem = item;
+      document.getElementById('prevPrice').textContent = `${item.price} €`;
+      const oldEl = document.getElementById('prevOldPrice');
+      const hasDiscount = item.compareAtPrice && parseFloat(item.compareAtPrice) > parseFloat(item.price);
+      oldEl.textContent = `${item.compareAtPrice} €`; oldEl.classList.toggle('hidden', !hasDiscount);
+      printModal.classList.remove('hidden');
+    }
+    function closePrintModal() { printModal.classList.add('hidden'); currentPrintItem = null; }
+    function buildZpl(price, qty) { return ['^XA','^CI28','^PW203','^LL120',`^FO10,35^A0N,55,55^FB183,1,0,C^FD${price} EUR^FS`,`^PQ${qty},0,1,Y`,'^XZ'].join('\n'); }
+    async function executeThermalPrint() {
+      if (!currentPrintItem) return;
+      const qty = Math.min(Math.max(parseInt(document.getElementById('stickerQty').value, 10) || 1, 1), 500);
+      const printer = getSelectedPrinter();
+      if (printer.mode === 'raw9100') {
+        try {
+          const res = await fetch('/api/print-raw', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ip: printer.ip, port: printer.rawPort, zpl: buildZpl(currentPrintItem.price, qty) }) });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error);
+          closePrintModal(); showToast(`Enviadas ${qty} pegatinas`); return;
+        } catch (err) { showError(err.message); }
+      }
+      const paperClass = document.getElementById('paperFormat').value;
+      const hasDiscount = currentPrintItem.compareAtPrice && parseFloat(currentPrintItem.compareAtPrice) > parseFloat(currentPrintItem.price);
+      const singlePage = `<div class="thermal-page ${paperClass}">${hasDiscount ? `<div class="t-old">${currentPrintItem.compareAtPrice} EUR</div>` : ''}<div class="t-price">${currentPrintItem.price} EUR</div></div>`;
+      printArea.innerHTML = singlePage.repeat(qty);
+      closePrintModal(); setTimeout(() => window.print(), 150);
+    }
+    function downloadZpl() {
+      if (!currentPrintItem) return;
+      const qty = Math.min(Math.max(parseInt(document.getElementById('stickerQty').value, 10) || 1, 1), 500);
+      const blob = new Blob([buildZpl(currentPrintItem.price, qty)], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob); const a = document.createElement('a');
+      a.href = url; a.download = `precio_${currentPrintItem.sku || 'item'}_x${qty}.zpl`; a.click(); URL.revokeObjectURL(url);
+    }
+    function loadMore() { displayLimit += STEP; renderResults(); }
+    async function copyText(text, label) { try { await navigator.clipboard.writeText(text); showToast(`${label} copiado`); } catch { showToast(text); } }
+    let toastTimer;
+    function showToast(msg) { const t = document.getElementById('toast'); document.getElementById('toastText').textContent = msg; t.classList.remove('opacity-0', 'translate-y-4'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('opacity-0', 'translate-y-4'), 2000); }
+    function showError(msg) { errorBox.textContent = msg; errorBox.classList.toggle('hidden', !msg); }
+    function escapeHtml(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function escapeJs(s) { return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'"); }
+  </script>
+</body>
+</html>
